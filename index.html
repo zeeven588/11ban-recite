@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>11班背诵打卡</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;font-family:"Microsoft Yahei",sans-serif}
+body{background:#f5f7fa;color:#222;padding:12px}
+.header{display:flex;justify-content:space-between;align-items:center;background:#2b5b9c;color:#fff;padding:14px 20px;border-radius:10px;margin-bottom:14px}
+.title{font-size:24px;font-weight:bold}
+.clock{font-size:22px;margin-left:20px;letter-spacing:1px}
+.btn-group > button{padding:8px 14px;border:none;border-radius:6px;font-size:15px;cursor:pointer;margin-left:8px}
+.btn-login{background:#fff;color:#2b5b9c;font-weight:bold}
+.btn-set{background:#ffd343;color:#222;font-weight:bold;display:none}
+.panel{background:#fff;border-radius:10px;padding:16px;margin-bottom:14px;box-shadow:0 2px 8px #00000012}
+.subject-bar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.subject-btn{padding:9px 14px;border:1px solid #2b5b9c;background:#fff;color:#2b5b9c;border-radius:6px;cursor:pointer;font-size:15px}
+.subject-btn.active{background:#2b5b9c;color:#fff}
+.task-bar{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+.task-btn{padding:8px 12px;border:1px solid #388e3c;background:#fff;color:#388e3c;border-radius:6px;cursor:pointer;font-size:14px}
+.task-btn.active{background:#388e3c;color:#fff}
+.task-info{border:2px solid #2b5b9c;padding:18px;border-radius:10px;margin:14px 0}
+.task-title{font-size:26px;font-weight:bold;color:#2b5b9c;margin-bottom:8px}
+.task-desc{font-size:20px;margin:6px 0}
+.deadline{font-size:22px;color:#c62828;font-weight:bold;margin-top:8px}
+.student-wrap{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:10px;margin-top:16px}
+.student-item{padding:12px 6px;text-align:center;border:1px solid #ddd;border-radius:8px;font-size:16px;cursor:pointer;background:#f8f8f8;transition:0.2s}
+.student-item.done{background:#4caf50;color:#fff;border-color:#4caf50}
+.student-item.late{background:#ff9800;color:#fff;border-color:#ff9800}
+.modal{position:fixed;inset:0;background:#00000055;display:none;align-items:center;justify-content:center;z-index:999}
+.modal-box{background:#fff;padding:22px;border-radius:10px;width:min(480px,92%)}
+.modal h3{margin-bottom:14px}
+.modal input{width:100%;padding:10px;font-size:16px;border:1px solid #ccc;border-radius:6px;margin:8px 0}
+.modal button{padding:9px 12px;margin:4px;border:none;border-radius:6px;cursor:pointer}
+.export-btn{background:#2b5b9c;color:#fff}
+.warn{color:#c00;font-size:13px;margin:6px 0}
+.stat{margin:10px 0;font-size:17px}
+</style>
+</head>
+<body>
+<div class="header">
+  <div style="display:flex;align-items:center">
+    <div class="title">11班背诵打卡</div>
+    <div class="clock" id="clock"></div>
+  </div>
+  <div class="btn-group">
+    <button class="btn-login" id="btnLogin">老师登录</button>
+    <button class="btn-set" id="btnSet">设置</button>
+  </div>
+</div>
+
+<div class="panel">
+  <div class="subject-bar" id="subjectBar"></div>
+  <div class="task-bar" id="taskBar"></div>
+  <div class="task-info">
+    <div class="task-title" id="taskTitle">请选择背诵任务</div>
+    <div class="task-desc" id="taskDesc"></div>
+    <div class="deadline" id="deadlineText"></div>
+  </div>
+  <div class="stat" id="statText"></div>
+  <div class="student-wrap" id="studentWrap"></div>
+</div>
+
+<!-- 登录弹窗 -->
+<div class="modal" id="loginModal">
+  <div class="modal-box">
+    <h3>老师登录</h3>
+    <input type="password" id="pwdInput" placeholder="输入密码">
+    <br>
+    <button onclick="login()">确认登录</button>
+    <button onclick="closeModal('loginModal')">取消</button>
+  </div>
+</div>
+
+<!-- 设置弹窗 -->
+<div class="modal" id="setModal">
+  <div class="modal-box">
+    <h3>设置面板</h3>
+    <div class="warn">⚠️本地版本：换电脑请导出全部数据，U盘拷贝后导入另一台电脑</div>
+    <label>新增科目：</label>
+    <input type="text" id="newSub">
+    <button onclick="addSubject()">添加</button>
+    <br>
+    <label>新增任务（当前科目）：</label>
+    <input type="text" id="newTaskName" placeholder="任务名称">
+    <input type="text" id="newTaskDesc" placeholder="任务详情">
+    <input type="datetime-local" id="newTaskTime">
+    <button onclick="addTask()">新增任务</button>
+    <hr style="margin:10px 0">
+    <button class="export-btn" onclick="exportCsv()">导出打卡报表CSV</button>
+    <button onclick="exportAllData()">导出全部数据(json)</button>
+    <br/>
+    <input type="file" id="importFileInput" accept=".json" style="display:none" onchange="importAllData(event)">
+    <button onclick="document.getElementById('importFileInput').click()">导入全部数据(json)</button>
+    <br>
+    <button onclick="closeModal('setModal')">关闭</button>
+  </div>
+</div>
+
+<script>
+const ADMIN_PWD = '123456';
+let isLogin = false;
+let currentSubject = '';
+let currentTaskId = '';
+
+//11班完整学生名单，顺序来自你的表格，已删除宋昊轩、孔德霖
+const studentList = [
+"史志博","陈链潼","刘逸凡","王铎瀚","李卓琳","刘宇呈","王钰桐","刘鑫如","孔文依","宋芯瑶",
+"孔宇航","孔维哲","陈松泽","孟妮娜","王雪晴","王可馨","刘汶浩","翟嘉钰","颜博文","孔奕然",
+"潘玉航","陈家硕","孔乐彤","段舒晨","杨俊泽","蒋鑫悦","史瑞晗","魏诗涵","颜浩然","孔雨晨",
+"苏子龙","张颢程","姬忠浩","孔艳苒","孙浩瑞","徐依晨","大孔雨涵","孔飞扬","小孔雨涵","郭辰",
+"付玉龙","王金龙","颜天佑","孔梓煜","尹康宁","孔润哲"
+];
+
+let subjectList = ["语文","数学","英语","物理","历史","道法","地理","生物"];
+let data = { subjects: {}, records: {} };
+
+//本地存储key
+const LOCAL_KEY = "recite_11ban_data";
+
+function initSubjects(){
+  subjectList.forEach(s=>{
+    if(!data.subjects[s]) data.subjects[s] = { tasks:{} };
+  })
+}
+
+//时钟
+function updateClock(){
+  const now = new Date();
+  document.getElementById('clock').innerText = now.toLocaleString('zh‑CN');
+}
+setInterval(updateClock,1000);
+updateClock();
+
+//弹窗
+function showModal(id){document.getElementById(id).style.display='flex'}
+function closeModal(id){document.getElementById(id).style.display='none'}
+
+//登录
+document.getElementById('btnLogin').onclick = ()=>showModal('loginModal');
+async function login(){
+  const p = document.getElementById('pwdInput').value.trim();
+  if(p === ADMIN_PWD){
+    isLogin = true;
+    document.getElementById('btnSet').style.display='block';
+    closeModal('loginModal');
+    alert('登录成功！');
+  }else alert('密码错误');
+}
+document.getElementById('btnSet').onclick = ()=>showModal('setModal');
+
+//渲染科目
+function renderSubject(){
+  const wrap = document.getElementById('subjectBar');
+  wrap.innerHTML = '';
+  subjectList.forEach(s=>{
+    const b = document.createElement('button');
+    b.className = 'subject-btn' + (s===currentSubject?' active':'');
+    b.innerText = s;
+    b.onclick = ()=>{
+      currentSubject = s;
+      currentTaskId = '';
+      renderSubject();
+      renderTask();
+    }
+    wrap.appendChild(b);
+  })
+}
+
+//渲染任务
+function renderTask(){
+  const wrap = document.getElementById('taskBar');
+  wrap.innerHTML = '';
+  if(!currentSubject) return;
+  const tasks = data.subjects[currentSubject].tasks;
+  const ids = Object.keys(tasks);
+  ids.forEach(tid=>{
+    const t = tasks[tid];
+    const b = document.createElement('button');
+    b.className = 'task-btn' + (tid===currentTaskId?' active':'');
+    b.innerText = t.name;
+    b.onclick = ()=>{
+      currentTaskId = tid;
+      renderTask();
+      renderTaskInfo();
+      renderStudent();
+    }
+    wrap.appendChild(b);
+  })
+}
+
+function renderTaskInfo(){
+  if(!currentSubject || !currentTaskId){
+    document.getElementById('taskTitle').innerText = '请选择背诵任务';
+    document.getElementById('taskDesc').innerText = '';
+    document.getElementById('deadlineText').innerText = '';
+    return;
+  }
+  const t = data.subjects[currentSubject].tasks[currentTaskId];
+  document.getElementById('taskTitle').innerText = t.name;
+  document.getElementById('taskDesc').innerText = t.desc;
+  document.getElementById('deadlineText').innerText = `截止时间：${t.deadline}`;
+}
+
+function renderStudent(){
+  const wrap = document.getElementById('studentWrap');
+  wrap.innerHTML = '';
+  if(!currentTaskId){wrap.innerHTML='<div>请先选择任务</div>';return}
+  const task = data.subjects[currentSubject].tasks[currentTaskId];
+  const dl = new Date(task.deadline);
+  const key = currentSubject + '|' + currentTaskId;
+  if(!data.records[key]) data.records[key] = {};
+  let ok=0,late=0,un=0;
+  studentList.forEach(name=>{
+    const item = document.createElement('div');
+    item.className = 'student-item';
+    item.innerText = name;
+    const rec = data.records[key][name];
+    if(rec){
+      if(new Date(rec.time) <= dl){
+        item.classList.add('done');ok++;
+      }else{
+        item.classList.add('late');late++;
+        item.innerText += '（补卡）';
+      }
+    }else un++;
+    item.onclick = async ()=>{
+      const nowTime = new Date().toISOString();
+      if(data.records[key][name]){
+        delete data.records[key][name];
+      }else{
+        data.records[key][name] = {time:nowTime};
+      }
+      saveLocalData();
+      renderStudent();
+    }
+    wrap.appendChild(item);
+  })
+  document.getElementById('statText').innerText = `总人数：${studentList.length}｜按时完成：${ok}｜补卡：${late}｜未完成：${un}`
+}
+
+//设置
+function addSubject(){
+  const name = document.getElementById('newSub').value.trim();
+  if(!name||subjectList.includes(name)) return alert('名称为空或已存在');
+  subjectList.push(name);
+  data.subjects[name] = {tasks:{}};
+  saveLocalData();renderSubject();
+}
+function addTask(){
+  if(!currentSubject) return alert('先选科目！');
+  const tname = document.getElementById('newTaskName').value.trim();
+  const tdesc = document.getElementById('newTaskDesc').value.trim();
+  const ttime = document.getElementById('newTaskTime').value;
+  if(!tname||!ttime) return alert('任务名和截止时间必填');
+  const tid = Date.now()+'';
+  data.subjects[currentSubject].tasks[tid] = {name:tname,desc:tdesc,deadline:ttime};
+  saveLocalData();renderTask();
+}
+
+//本地读写
+function saveLocalData(){
+  localStorage.setItem(LOCAL_KEY, JSON.stringify({data,subjectList}));
+}
+function loadLocalData(){
+  const raw = localStorage.getItem(LOCAL_KEY);
+  if(raw){
+    const obj = JSON.parse(raw);
+    data = obj.data;
+    subjectList = obj.subjectList;
+  }else{
+    initSubjects();
+    saveLocalData();
+  }
+  renderSubject();
+  renderTask();
+}
+
+//导出全部数据（U盘迁移用）
+function exportAllData(){
+  const payload = JSON.stringify({data,subjectList},null,2);
+  const blob = new Blob([payload],{type:"application/json"});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = "11班背诵打卡_全部数据.json";
+  a.click();
+}
+
+//导入全部数据
+function importAllData(evt){
+  const file = evt.target.files[0];
+  if(!file) return;
+  const reader = new FileReader();
+  reader.onload = e=>{
+    try{
+      const obj = JSON.parse(e.target.result);
+      data = obj.data;
+      subjectList = obj.subjectList;
+      saveLocalData();
+      renderSubject();renderTask();renderStudent();
+      alert("导入成功！已加载科目、任务、打卡记录");
+    }catch(err){
+      alert("文件解析失败，请选择正确的json备份文件");
+    }
+  }
+  reader.readAsText(file);
+  evt.target.value=null;
+}
+
+//导出csv报表
+function exportCsv(){
+  let csv = '科目,任务,学生,打卡时间,状态\n';
+  Object.keys(data.records).forEach(k=>{
+    const [sub,tid] = k.split('|');
+    const task = data.subjects[sub]?.tasks[tid];
+    if(!task) return;
+    Object.entries(data.records[k]).forEach(([name,rec])=>{
+      const rt = new Date(rec.time);
+      const dl = new Date(task.deadline);
+      const st = rt <= dl ? '按时完成' : '补卡';
+      csv += `${sub},${task.name},${name},${rt.toLocaleString()},${st}\n`
+    })
+  })
+  const blob = new Blob(['\uFEFF'+csv],{type:'text/csv;charset=utf‑8'});
+  const a = document.createElement('a');
+  a.href=URL.createObjectURL(blob);
+  a.download='11班背诵打卡记录.csv';
+  a.click();
+}
+
+//启动
+loadLocalData();
+</script>
+</body>
+</html>
